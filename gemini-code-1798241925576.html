@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Аукцион — КУБИКИ</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #111; color: #f5f5f5; margin: 0; padding: 20px; display: flex; justify-content: center; }
+    .card { width: 100%; max-width: 520px; background: #1c1c1c; border: 1px solid #333; border-radius: 12px; padding: 20px; }
+    h1, h2 { margin-top: 0; text-align: center; }
+    img { width: 100%; max-height: 320px; object-fit: contain; background: #000; border-radius: 8px; margin-bottom: 15px; }
+    .price-box { background: #262626; padding: 15px; border-radius: 8px; text-align: center; margin-bottom: 15px; }
+    .price { font-size: 28px; font-weight: bold; color: #facc15; }
+    .leader { font-size: 15px; color: #aaa; margin-top: 5px; }
+    .row { display: flex; gap: 8px; margin-bottom: 10px; }
+    input, button { padding: 12px; border-radius: 8px; border: 1px solid #444; font-size: 16px; }
+    input { flex: 1; background: #111; color: #fff; }
+    button { background: #facc15; color: #111; font-weight: bold; border: none; cursor: pointer; }
+    button:hover { background: #eab308; }
+    .quick-btn { flex: 1; background: #333; color: #fff; }
+    .quick-btn:hover { background: #444; }
+    .history { margin-top: 20px; border-top: 1px solid #333; padding-top: 10px; max-height: 180px; overflow-y: auto; font-size: 14px; }
+    .history div { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #262626; }
+    .status { text-align: center; padding: 10px; border-radius: 8px; margin-bottom: 12px; font-weight: bold; }
+    .sold { background: #166534; color: #fff; }
+    .error { color: #f87171; text-align: center; min-height: 20px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>🎲 Аукцион (КУБИКИ)</h1>
+
+    <div class="row">
+      <input type="text" id="username" placeholder="Введите ваше имя..." maxlength="30">
+    </div>
+
+    <div id="statusBox"></div>
+
+    <div id="lotSection" style="display:none;">
+      <h2 id="lotTitle"></h2>
+      <img id="lotImage" src="" alt="Лот" style="display:none;">
+      <div class="price-box">
+        <div class="price"><span id="currentBid">0</span> КУБИКОВ</div>
+        <div class="leader">Лидер: <strong id="leaderName">нет ставок</strong></div>
+      </div>
+
+      <div id="bidControls">
+        <div class="row">
+          <button class="quick-btn" onclick="quickBid(10)">+10</button>
+          <button class="quick-btn" onclick="quickBid(50)">+50</button>
+          <button class="quick-btn" onclick="quickBid(100)">+100</button>
+        </div>
+        <div class="row">
+          <input type="number" id="customBid" placeholder="Своя сумма...">
+          <button onclick="sendCustomBid()">Ставить</button>
+        </div>
+      </div>
+      <div class="error" id="errorMsg"></div>
+    </div>
+
+    <div id="waiting" style="text-align:center; color:#888; padding:30px 0;">
+      Ожидание следующего лота от ведущего...
+    </div>
+
+    <div class="history" id="history"></div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    let currentBid = 0;
+
+    const savedName = localStorage.getItem('auction_name');
+    if (savedName) document.getElementById('username').value = savedName;
+
+    document.getElementById('username').addEventListener('input', (e) => {
+      localStorage.setItem('auction_name', e.target.value);
+    });
+
+    socket.on('state', (state) => {
+      const lotSection = document.getElementById('lotSection');
+      const waiting = document.getElementById('waiting');
+      const controls = document.getElementById('bidControls');
+
+      if (!state.lot) {
+        lotSection.style.display = 'none';
+        waiting.style.display = 'block';
+        return;
+      }
+
+      waiting.style.display = 'none';
+      lotSection.style.display = 'block';
+      currentBid = state.lot.currentBid;
+
+      document.getElementById('lotTitle').textContent = state.lot.title;
+      document.getElementById('currentBid').textContent = state.lot.currentBid;
+      document.getElementById('leaderName').textContent = state.lot.leader || 'нет ставок';
+
+      const img = document.getElementById('lotImage');
+      if (state.lot.image) {
+        img.src = state.lot.image;
+        img.style.display = 'block';
+      } else {
+        img.style.display = 'none';
+      }
+
+      controls.style.display = state.active ? 'block' : 'none';
+
+      const historyDiv = document.getElementById('history');
+      historyDiv.innerHTML = state.history.map(h =>
+        `<div><span><b>${h.user}</b> (${h.time})</span><span>${h.amount} КУБИКОВ</span></div>`
+      ).join('');
+    });
+
+    socket.on('lot_started', () => {
+      document.getElementById('statusBox').innerHTML = '';
+      document.getElementById('errorMsg').textContent = '';
+    });
+
+    socket.on('lot_sold', (data) => {
+      document.getElementById('statusBox').innerHTML =
+        `<div class="status sold">ПРОДАНО! Победитель: ${data.winner} за ${data.amount} КУБИКОВ</div>`;
+    });
+
+    socket.on('error_msg', (msg) => {
+      document.getElementById('errorMsg').textContent = msg;
+    });
+
+    function quickBid(step) {
+      placeBid(currentBid + step);
+    }
+
+    function sendCustomBid() {
+      const val = parseInt(document.getElementById('customBid').value, 10);
+      placeBid(val);
+      document.getElementById('customBid').value = '';
+    }
+
+    function placeBid(amount) {
+      document.getElementById('errorMsg').textContent = '';
+      const user = document.getElementById('username').value.trim();
+      socket.emit('place_bid', { user, amount });
+    }
+  </script>
+</body>
+</html>

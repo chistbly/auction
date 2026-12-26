@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Админка — Аукцион КУБИКИ</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #111; color: #f5f5f5; margin: 0; padding: 20px; display: flex; justify-content: center; }
+    .card { width: 100%; max-width: 520px; background: #1c1c1c; border: 1px solid #333; border-radius: 12px; padding: 20px; }
+    h1, h3 { margin-top: 0; }
+    label { display: block; margin-top: 12px; font-size: 14px; color: #ccc; }
+    input, button { width: 100%; box-sizing: border-box; padding: 12px; margin-top: 6px; border-radius: 8px; border: 1px solid #444; font-size: 15px; }
+    input { background: #111; color: #fff; }
+    button { background: #facc15; color: #111; font-weight: bold; border: none; cursor: pointer; margin-top: 15px; }
+    .sell-btn { background: #22c55e; color: #fff; font-size: 18px; }
+    .current { background: #262626; padding: 15px; border-radius: 8px; margin-top: 20px; }
+    .error { color: #f87171; margin-top: 8px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>🛠 Панель ведущего</h1>
+
+    <label>Пароль ведущего (по умолчанию: admin123)</label>
+    <input type="password" id="password" value="admin123">
+
+    <label>Название лота</label>
+    <input type="text" id="title" placeholder="Например: Секретный приз">
+
+    <label>Стартовая цена (КУБИКИ)</label>
+    <input type="number" id="startPrice" value="10">
+
+    <label>Картинка с компьютера</label>
+    <input type="file" id="imageFile" accept="image/*">
+
+    <button onclick="startLot()">🚀 Выставить лот</button>
+    <div class="error" id="err"></div>
+
+    <div class="current">
+      <h3>Текущий лот:</h3>
+      <div id="info">Нет активного лота</div>
+      <button class="sell-btn" onclick="sellLot()">🔨 ПРОДАНО!</button>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    let imageData = '';
+
+    document.getElementById('imageFile').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => { imageData = reader.result; };
+      reader.readAsDataURL(file);
+    });
+
+    socket.on('state', (state) => {
+      const info = document.getElementById('info');
+      if (!state.lot) {
+        info.textContent = 'Нет активного лота';
+        return;
+      }
+      info.innerHTML = `
+        <b>${state.lot.title}</b><br>
+        Ставка: <b style="color:#facc15">${state.lot.currentBid} КУБИКОВ</b><br>
+        Лидер: <b>${state.lot.leader || 'нет ставок'}</b><br>
+        Статус: ${state.active ? 'Идут торги' : 'Закрыт (продано)'}
+      `;
+    });
+
+    socket.on('admin_error', (msg) => {
+      document.getElementById('err').textContent = msg;
+    });
+
+    function startLot() {
+      document.getElementById('err').textContent = '';
+      socket.emit('admin_start_lot', {
+        password: document.getElementById('password').value,
+        title: document.getElementById('title').value,
+        startPrice: document.getElementById('startPrice').value,
+        image: imageData
+      });
+    }
+
+    function sellLot() {
+      document.getElementById('err').textContent = '';
+      socket.emit('admin_sell_lot', {
+        password: document.getElementById('password').value
+      });
+    }
+  </script>
+</body>
+</html>
